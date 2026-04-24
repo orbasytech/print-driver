@@ -19,7 +19,8 @@
   "pkg": {
     "scripts": "dist/**/*.js",
     "assets": [
-      "node_modules/usb/prebuilds/**/*.node"
+      "node_modules/usb/prebuilds/**/*.node",
+      "package.json"
     ],
     "targets": [
       "node20-linux-x64",

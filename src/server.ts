@@ -17,13 +17,14 @@ import { deviceRoutes } from "./routes/devices.js";
 import { printerRoutes } from "./routes/printer.js";
 import { printRoutes } from "./routes/print.js";
 import {
-  clearAuthToken,
+  clearPairingState,
   getConfigPath,
   loadConfig,
 } from "./services/config-store.js";
 import { ensureAutostart } from "./services/autostart.js";
 import { openInBrowser } from "./services/open-browser.js";
 import { ensurePairingCode, isPaired } from "./services/pairing.js";
+import { DRIVER_VERSION } from "./version.js";
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -172,12 +173,14 @@ function printBanner(code: string | null): void {
 async function handleCliFlags(): Promise<boolean> {
   const args = process.argv.slice(2);
   if (args.includes("--reset-pairing")) {
-    await clearAuthToken();
-    console.log("Pareamento apagado. Ao subir o driver um novo código será exibido.");
+    await clearPairingState();
+    console.log(
+      "Pareamento apagado (token e impressora padrão). Reinicie o driver para gerar um novo código.",
+    );
     return true;
   }
   if (args.includes("--version") || args.includes("-v")) {
-    console.log("orbasy-print-driver 0.1.0");
+    console.log(`orbasy-print-driver ${DRIVER_VERSION}`);
     return true;
   }
   if (args.includes("--help") || args.includes("-h")) {
@@ -221,7 +224,12 @@ async function start(): Promise<void> {
     const code = paired ? null : ensurePairingCode();
     printBanner(code);
 
-    if (!paired && !process.argv.includes("--no-open")) {
+    // Em modo serviço (session 0), `openInBrowser` falharia silenciosamente —
+    // e pior, pode logar warnings confusos. O instalador NSIS abre a URL
+    // pareada no fim da instalação; em execuções normais (portátil/dev) o
+    // driver abre o navegador normalmente na primeira subida.
+    const isServiceMode = process.env.ORBASY_SERVICE_MODE === "1";
+    if (!paired && !process.argv.includes("--no-open") && !isServiceMode) {
       openInBrowser(`http://${env.HOST}:${env.PORT}/`);
     }
   } catch (error) {

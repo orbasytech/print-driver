@@ -8,7 +8,8 @@ Companion driver local que recebe comandos ESC/POS do browser (via HTTP) e os en
 - Pareamento por código de 6 dígitos + token persistido.
 - Armazena configuração (token, impressora padrão) em:
   - Linux: `~/.config/orbasy/print-driver/config.json`
-  - Windows: `%APPDATA%\Orbasy\print-driver\config.json`
+  - Windows (instalado via NSIS): `C:\ProgramData\Orbasy\print-driver\config.json`
+  - Windows (exe portátil): `%APPDATA%\Orbasy\print-driver\config.json`
 - Acesso USB via `libusb` (pacote `usb` com prebuilds).
 
 ## Endpoints
@@ -54,8 +55,18 @@ Artefatos vão para `bin/linux-x64/` e `bin/win-x64/`, já com:
 ```
 
 **Windows:** rodar `makensis orbasy-print-driver.nsi` em `bin/win-x64/` para gerar
-`OrbasyPrintDriverSetup-<version>.exe` (requer NSIS instalado na máquina de build).
-O instalador registra uma Task Scheduler entry "OrbasyPrintDriver" para autostart no login.
+`OrbasyPrintDriverSetup-<version>.exe` (requer NSIS instalado na máquina de build e
+`nssm.exe` presente em `bin/win-x64/` — `deploy.sh` baixa automaticamente).
+
+O instalador:
+- Registra o driver como **Windows Service** `OrbasyPrintDriver` (via nssm),
+  com start automático, restart em falha e logs rotacionados em
+  `C:\ProgramData\Orbasy\print-driver\logs\driver.log`.
+- Roda em segundo plano (sem janela de console) e sobrevive a logoff.
+- Abre automaticamente `http://127.0.0.1:17004/` no fim da instalação para
+  o usuário visualizar o código de pareamento.
+- Migra instalações antigas que usavam `HKLM\...\Run` ou Task Scheduler
+  removendo os vestígios.
 
 ## CLI flags
 

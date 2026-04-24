@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { requireAuth } from "../middleware/auth.js";
-import { clearAuthToken } from "../services/config-store.js";
+import { clearPairingState } from "../services/config-store.js";
 import { consumePairingCode, rotatePairingCode } from "../services/pairing.js";
 
 export function pairRoutes(app: FastifyInstance) {
@@ -69,7 +69,7 @@ export function pairRoutes(app: FastifyInstance) {
       },
     },
     async (_request, reply) => {
-      await clearAuthToken();
+      await clearPairingState();
       rotatePairingCode();
       return reply.send({ success: true as const });
     },

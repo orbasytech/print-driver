@@ -2,8 +2,7 @@ import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { isPaired } from "../services/pairing.js";
-
-const DRIVER_VERSION = "0.1.0";
+import { DRIVER_VERSION } from "../version.js";
 
 export function healthRoutes(app: FastifyInstance) {
   const server = app.withTypeProvider<ZodTypeProvider>();

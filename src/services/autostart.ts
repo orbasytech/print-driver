@@ -11,6 +11,9 @@ const PACKAGED_EXE_NAME = "orbasy-print-driver.exe";
 function isPackagedWindowsBinary(): boolean {
   if (process.platform !== "win32") return false;
   if (process.env.NODE_ENV === "development") return false;
+  // Instalação via NSIS usa Windows Service (nssm) — não queremos também
+  // registrar HKCU\...\Run. O instalador seta esta env var no serviço.
+  if (process.env.ORBASY_SERVICE_MODE === "1") return false;
   return basename(process.execPath).toLowerCase() === PACKAGED_EXE_NAME;
 }
 

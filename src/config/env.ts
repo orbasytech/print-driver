@@ -4,7 +4,14 @@ const envSchema = z.object({
   NODE_ENV: z
     .enum(["development", "production", "test"])
     .default("production"),
-  HOST: z.string().default("127.0.0.1"),
+  HOST: z
+    .enum(["127.0.0.1", "::1", "localhost"], {
+      errorMap: () => ({
+        message:
+          "HOST deve ser loopback (127.0.0.1, ::1 ou localhost). O driver nunca deve ficar exposto na LAN.",
+      }),
+    })
+    .default("127.0.0.1"),
   PORT: z.string().transform(Number).default("17004"),
   ALLOWED_ORIGINS: z
     .string()
