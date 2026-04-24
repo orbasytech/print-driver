@@ -1,7 +1,9 @@
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { consumePairingCode } from "../services/pairing.js";
+import { requireAuth } from "../middleware/auth.js";
+import { clearAuthToken } from "../services/config-store.js";
+import { consumePairingCode, rotatePairingCode } from "../services/pairing.js";
 
 export function pairRoutes(app: FastifyInstance) {
   const server = app.withTypeProvider<ZodTypeProvider>();
@@ -49,6 +51,27 @@ export function pairRoutes(app: FastifyInstance) {
         success: true as const,
         token: result.token,
       });
+    },
+  );
+
+  server.delete(
+    "/pair",
+    {
+      preHandler: requireAuth,
+      schema: {
+        tags: ["Driver"],
+        summary: "Revoke the current auth token and rotate the pairing code",
+        response: {
+          200: z.object({
+            success: z.literal(true),
+          }),
+        },
+      },
+    },
+    async (_request, reply) => {
+      await clearAuthToken();
+      rotatePairingCode();
+      return reply.send({ success: true as const });
     },
   );
 }

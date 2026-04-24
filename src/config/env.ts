@@ -8,7 +8,7 @@ const envSchema = z.object({
   PORT: z.string().transform(Number).default("17004"),
   ALLOWED_ORIGINS: z
     .string()
-    .default("https://orbasynotas.com.br,http://localhost:5173"),
+    .default("https://orbasy.com.br,http://localhost:5173"),
 });
 
 const parsed = envSchema.safeParse(process.env);
