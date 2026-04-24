@@ -1,0 +1,13 @@
+[Unit]
+Description=Orbasy Print Driver (ESC/POS USB bridge)
+After=default.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/share/orbasy/print-driver/orbasy-print-driver
+Restart=on-failure
+RestartSec=5
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=default.target
