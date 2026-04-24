@@ -1,16 +1,19 @@
 @echo off
-REM Registra o driver para iniciar com o login do usuário atual.
-REM Rode como administrador se o instalador NSIS não foi usado.
+REM Registra o driver para iniciar no login do usuário atual via HKCU\...\Run.
+REM Use este script se o instalador NSIS (HKLM\...\Run) não foi aplicado.
 
 set SCRIPT_DIR=%~dp0
 set EXE=%SCRIPT_DIR%orbasy-print-driver.exe
 
-schtasks /Create /F /SC ONLOGON /RL HIGHEST /TN "OrbasyPrintDriver" /TR "\"%EXE%\""
+reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v OrbasyPrintDriver /t REG_SZ /d "\"%EXE%\"" /f
 if errorlevel 1 (
-  echo Falha ao registrar a tarefa. Rode este script como administrador.
+  echo Falha ao registrar autostart em HKCU.
   exit /b 1
 )
 
-echo Tarefa registrada. O driver iniciará no proximo login.
+REM Limpa eventual task scheduler de versões anteriores.
+schtasks /Delete /F /TN "OrbasyPrintDriver" >nul 2>&1
+
+echo Autostart registrado. O driver iniciará no proximo login.
 echo Para iniciar agora:
 echo   start "" "%EXE%"

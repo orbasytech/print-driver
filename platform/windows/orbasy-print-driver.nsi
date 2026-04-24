@@ -11,7 +11,9 @@
 !define APP_EXE         "orbasy-print-driver.exe"
 !define APP_REG_KEY     "Software\Orbasy\PrintDriver"
 !define UNINSTALL_KEY   "Software\Microsoft\Windows\CurrentVersion\Uninstall\OrbasyPrintDriver"
-!define TASK_NAME       "OrbasyPrintDriver"
+!define RUN_KEY         "Software\Microsoft\Windows\CurrentVersion\Run"
+!define RUN_VALUE       "OrbasyPrintDriver"
+!define LEGACY_TASK     "OrbasyPrintDriver"
 
 Name "${APP_NAME}"
 OutFile "OrbasyPrintDriverSetup-${APP_VERSION}.exe"
@@ -52,14 +54,14 @@ Section "Driver (obrigatório)" SEC_MAIN
   WriteRegDWORD HKLM "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKLM "${UNINSTALL_KEY}" "NoRepair" 1
 
-  WriteUninstaller "$INSTDIR\uninstall.exe"
-SectionEnd
+  ; Limpa qualquer task scheduler de versões anteriores (silenciosamente).
+  nsExec::Exec 'schtasks /Delete /F /TN "${LEGACY_TASK}"'
 
-Section "Iniciar automaticamente no login" SEC_AUTOSTART
-  ; Remove qualquer task anterior e registra uma nova rodando como o usuário
-  ; autenticado, ao logar.
-  nsExec::ExecToLog 'schtasks /Delete /F /TN "${TASK_NAME}"'
-  nsExec::ExecToLog 'schtasks /Create /F /SC ONLOGON /RL HIGHEST /TN "${TASK_NAME}" /TR "\"$INSTDIR\${APP_EXE}\""'
+  ; Registra autostart via HKLM\...\Run — dispara no logon de qualquer usuário
+  ; da máquina, sem depender de Task Scheduler/UAC no momento do login.
+  WriteRegStr HKLM "${RUN_KEY}" "${RUN_VALUE}" '"$INSTDIR\${APP_EXE}"'
+
+  WriteUninstaller "$INSTDIR\uninstall.exe"
 SectionEnd
 
 Section "Iniciar driver agora" SEC_START_NOW
@@ -67,8 +69,10 @@ Section "Iniciar driver agora" SEC_START_NOW
 SectionEnd
 
 Section "Uninstall"
-  nsExec::ExecToLog 'schtasks /Delete /F /TN "${TASK_NAME}"'
-  nsExec::ExecToLog 'taskkill /F /IM ${APP_EXE}'
+  nsExec::Exec 'schtasks /Delete /F /TN "${LEGACY_TASK}"'
+  nsExec::Exec 'taskkill /F /IM ${APP_EXE}'
+
+  DeleteRegValue HKLM "${RUN_KEY}" "${RUN_VALUE}"
 
   Delete "$INSTDIR\${APP_EXE}"
   RMDir /r "$INSTDIR\prebuilds"

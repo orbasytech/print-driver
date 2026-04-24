@@ -21,6 +21,7 @@ import {
   getConfigPath,
   loadConfig,
 } from "./services/config-store.js";
+import { ensureAutostart } from "./services/autostart.js";
 import { openInBrowser } from "./services/open-browser.js";
 import { ensurePairingCode, isPaired } from "./services/pairing.js";
 
@@ -201,6 +202,13 @@ let appInstance: FastifyInstance | undefined;
 
 async function start(): Promise<void> {
   if (await handleCliFlags()) return;
+
+  try {
+    await ensureAutostart();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.warn(`Autostart registration failed: ${message}`);
+  }
 
   try {
     const app = await buildApp();
