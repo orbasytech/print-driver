@@ -6,11 +6,11 @@
   "main": "dist/server.js",
   "scripts": {
     "dev": "tsx watch src/server.ts",
-    "build": "tsc",
+    "build": "tsc -p tsconfig.app.json",
     "start": "node dist/server.js",
     "lint": "eslint src --ext .ts",
     "lint:fix": "eslint src --ext .ts --fix",
-    "check-types": "tsc --noEmit",
+    "check-types": "tsc -b",
     "package": "tsx scripts/build-binary.ts",
     "package:linux": "tsx scripts/build-binary.ts linux",
     "package:windows": "tsx scripts/build-binary.ts windows"
