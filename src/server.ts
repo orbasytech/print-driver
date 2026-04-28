@@ -224,10 +224,6 @@ async function start(): Promise<void> {
     const code = paired ? null : ensurePairingCode();
     printBanner(code);
 
-    // Em modo serviço (session 0), `openInBrowser` falharia silenciosamente —
-    // e pior, pode logar warnings confusos. O instalador NSIS abre a URL
-    // pareada no fim da instalação; em execuções normais (portátil/dev) o
-    // driver abre o navegador normalmente na primeira subida.
     const isServiceMode = process.env.ORBASY_SERVICE_MODE === "1";
     if (!paired && !process.argv.includes("--no-open") && !isServiceMode) {
       openInBrowser(`http://${env.HOST}:${env.PORT}/`);

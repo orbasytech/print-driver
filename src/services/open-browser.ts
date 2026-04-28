@@ -1,8 +1,5 @@
 import { spawn } from "node:child_process";
 
-// Aceita apenas URLs http/https locais (o driver só chama com
-// `http://127.0.0.1:PORT/`). Rejeitar outros schemes evita que um bug futuro
-// transforme essa função em vetor de execução arbitrária via cmd/powershell.
 function isSafeHttpUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
@@ -19,9 +16,6 @@ export function openInBrowser(url: string): void {
   let args: string[];
 
   if (process.platform === "win32") {
-    // Start-Process no PowerShell é a forma canônica de abrir um link no
-    // navegador default do usuário — evita o quoting frágil de `cmd /c start`
-    // (que consome o primeiro argumento como título da janela).
     command = "powershell.exe";
     args = [
       "-NoProfile",
@@ -44,10 +38,8 @@ export function openInBrowser(url: string): void {
       shell: false,
     });
     child.on("error", () => {
-      // Silently ignore — user can still visit the URL manually.
     });
     child.unref();
   } catch {
-    // Best-effort only; ignore failures.
   }
 }

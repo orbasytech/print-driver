@@ -18,13 +18,6 @@ export interface DriverConfig {
 
 function resolveConfigDir(): string {
   if (process.platform === "win32") {
-    // Quando instalado como Windows Service, o NSIS cria
-    // C:\ProgramData\Orbasy\print-driver com ACL que permite escrita
-    // pelo serviço (LocalSystem) E pelos usuários logados. Assim uma
-    // chamada manual a `orbasy-print-driver --reset-pairing` feita pelo
-    // usuário afeta o mesmo config.json usado pelo serviço. Caímos pro
-    // APPDATA apenas quando o diretório compartilhado não existe (exe
-    // portátil / usuário avançado sem instalador).
     const programData = process.env.ProgramData ?? "C:\\ProgramData";
     const sharedDir = join(programData, "Orbasy", "print-driver");
     if (existsSync(sharedDir)) return sharedDir;
@@ -39,10 +32,6 @@ const CONFIG_DIR = resolveConfigDir();
 const CONFIG_FILE = join(CONFIG_DIR, "config.json");
 const TMP_SUFFIX = ".tmp";
 
-// Lê o config do disco em toda chamada. O arquivo é pequeno (<200 bytes) e só
-// é consultado em rotas que já batem em USB/network — o custo é desprezível e
-// elimina a janela entre `--reset-pairing` (outra instância) e o processo
-// ativo continuar aceitando o token antigo por ter valor em cache.
 export async function loadConfig(): Promise<DriverConfig> {
   if (!existsSync(CONFIG_FILE)) return {};
   try {
@@ -72,10 +61,6 @@ export async function updateConfig(
   return next;
 }
 
-// Limpa todo o estado pareado — token E impressora padrão. Ambos só fazem
-// sentido em conjunto: refazer o pareamento significa o driver ser re-atrelado
-// a um navegador/usuário potencialmente diferente, que deve escolher sua
-// impressora explicitamente.
 export async function clearPairingState(): Promise<void> {
   await saveConfig({});
 }

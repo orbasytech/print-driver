@@ -147,12 +147,10 @@ export async function sendBytesToPrinter(
       try {
         await device.releaseInterface(target.interfaceNumber);
       } catch {
-        // best-effort
       }
       try {
         await device.close();
       } catch {
-        // best-effort
       }
     }
   } catch (error) {
