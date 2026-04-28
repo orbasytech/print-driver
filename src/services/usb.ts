@@ -147,10 +147,12 @@ export async function sendBytesToPrinter(
       try {
         await device.releaseInterface(target.interfaceNumber);
       } catch {
+        // cleanup best-effort: interface pode já estar liberada ou device removido
       }
       try {
         await device.close();
       } catch {
+        // cleanup best-effort: device pode ter sido desconectado durante a transferência
       }
     }
   } catch (error) {

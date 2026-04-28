@@ -37,9 +37,9 @@ export function openInBrowser(url: string): void {
       stdio: "ignore",
       shell: false,
     });
-    child.on("error", () => {
-    });
+    child.on("error", () => undefined);
     child.unref();
   } catch {
+    // abrir o navegador é best-effort; falhas não devem derrubar o driver
   }
 }
