@@ -40,7 +40,7 @@ export function deviceRoutes(app: FastifyInstance) {
     },
     async (_request, reply) => {
       try {
-        const backend = await getPrinterBackend();
+        const backend = getPrinterBackend();
         const devices = await backend.listPrinters();
         return { success: true as const, devices };
       } catch (error) {

@@ -46,7 +46,7 @@ export function printRoutes(app: FastifyInstance) {
       }
 
       try {
-        const backend = await getPrinterBackend();
+        const backend = getPrinterBackend();
         await backend.sendBytes(config.defaultPrinter, Uint8Array.from(body));
         return reply.send({ success: true, bytes: body.length });
       } catch (error) {
