@@ -4,11 +4,9 @@ import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 
 export interface StoredPrinter {
-  vendorId: number;
-  productId: number;
-  serialNumber?: string;
+  kind: "spooler";
+  name: string;
   manufacturer?: string;
-  product?: string;
 }
 
 export interface DriverConfig {
@@ -32,11 +30,36 @@ const CONFIG_DIR = resolveConfigDir();
 const CONFIG_FILE = join(CONFIG_DIR, "config.json");
 const TMP_SUFFIX = ".tmp";
 
+interface RawDriverConfig {
+  authToken?: string;
+  defaultPrinter?: Record<string, unknown>;
+}
+
+function normalizePrinter(raw: Record<string, unknown> | undefined): StoredPrinter | undefined {
+  if (!raw) return undefined;
+  if (raw.kind !== "spooler") return undefined;
+  if (typeof raw.name !== "string" || raw.name.length === 0) return undefined;
+  return {
+    kind: "spooler",
+    name: raw.name,
+    manufacturer: typeof raw.manufacturer === "string" ? raw.manufacturer : undefined,
+  };
+}
+
 export async function loadConfig(): Promise<DriverConfig> {
   if (!existsSync(CONFIG_FILE)) return {};
   try {
     const raw = await readFile(CONFIG_FILE, "utf-8");
-    return JSON.parse(raw) as DriverConfig;
+    const parsed = JSON.parse(raw) as RawDriverConfig;
+    const config: DriverConfig = {};
+    if (typeof parsed.authToken === "string") {
+      config.authToken = parsed.authToken;
+    }
+    const printer = normalizePrinter(parsed.defaultPrinter);
+    if (printer) {
+      config.defaultPrinter = printer;
+    }
+    return config;
   } catch {
     return {};
   }
@@ -67,4 +90,22 @@ export async function clearPairingState(): Promise<void> {
 
 export function getConfigPath(): string {
   return CONFIG_FILE;
+}
+
+export async function migrateLegacyPrinterConfig(): Promise<boolean> {
+  if (!existsSync(CONFIG_FILE)) return false;
+  try {
+    const raw = await readFile(CONFIG_FILE, "utf-8");
+    const parsed = JSON.parse(raw) as RawDriverConfig;
+    if (!parsed.defaultPrinter) return false;
+    const normalized = normalizePrinter(parsed.defaultPrinter);
+    if (normalized) return false;
+
+    const next: DriverConfig = {};
+    if (typeof parsed.authToken === "string") next.authToken = parsed.authToken;
+    await saveConfig(next);
+    return true;
+  } catch {
+    return false;
+  }
 }

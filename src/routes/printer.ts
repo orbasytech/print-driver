@@ -5,11 +5,9 @@ import { requireAuth } from "../middleware/auth.js";
 import { loadConfig, updateConfig } from "../services/config-store.js";
 
 const printerSchema = z.object({
-  vendorId: z.number().int().nonnegative(),
-  productId: z.number().int().nonnegative(),
-  serialNumber: z.string().optional(),
+  kind: z.literal("spooler"),
+  name: z.string().min(1),
   manufacturer: z.string().optional(),
-  product: z.string().optional(),
 });
 
 const errorResponse = z.object({

@@ -2,8 +2,22 @@
 set -euo pipefail
 
 # Orbasy Print Driver — installer para Linux (x86_64).
-# Copia o binário e os prebuilds para ~/.local/share/orbasy/print-driver
-# e habilita o serviço systemd user unit para iniciar com o login.
+# Copia o binário para ~/.local/share/orbasy/print-driver e habilita o serviço
+# systemd user unit. Requer CUPS instalado para falar com a impressora.
+
+if ! command -v lpstat >/dev/null 2>&1; then
+  cat >&2 <<'EOF'
+✗ CUPS é obrigatório para o Orbasy Print Driver (a partir da v2).
+
+Instale o pacote do sistema:
+  Debian/Ubuntu:   sudo apt install cups
+  Fedora/RHEL:     sudo dnf install cups
+  Arch:            sudo pacman -S cups
+
+Depois rode novamente este install.sh.
+EOF
+  exit 1
+fi
 
 APP_DIR="${HOME}/.local/share/orbasy/print-driver"
 SYSTEMD_DIR="${HOME}/.config/systemd/user"
@@ -11,25 +25,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 echo "→ Instalando Orbasy Print Driver em ${APP_DIR}"
 mkdir -p "${APP_DIR}"
+rm -rf "${APP_DIR}/prebuilds"
 cp "${SCRIPT_DIR}/orbasy-print-driver" "${APP_DIR}/"
 chmod +x "${APP_DIR}/orbasy-print-driver"
-cp -r "${SCRIPT_DIR}/prebuilds" "${APP_DIR}/"
-
-echo "→ Instalando regra udev para acesso USB (requer sudo)"
-UDEV_FILE="/etc/udev/rules.d/99-orbasy-print-driver.rules"
-if [ ! -f "${UDEV_FILE}" ]; then
-  sudo tee "${UDEV_FILE}" > /dev/null <<'EOF'
-# Libera acesso a impressoras classe 7 (Printer) e a dispositivos USB
-# vendor-specific tipicamente usados por impressoras térmicas.
-SUBSYSTEM=="usb", ATTR{bDeviceClass}=="07", MODE="0666"
-SUBSYSTEM=="usb", ATTR{bDeviceClass}=="ff", MODE="0666"
-EOF
-  sudo udevadm control --reload-rules
-  sudo udevadm trigger
-  echo "  ✓ udev rules aplicadas"
-else
-  echo "  ✓ udev rules já existem"
-fi
 
 echo "→ Registrando systemd user unit"
 mkdir -p "${SYSTEMD_DIR}"
@@ -47,3 +45,7 @@ echo "  Para obter o código de pareamento, rode:"
 echo "    ${APP_DIR}/orbasy-print-driver --reset-pairing"
 echo "    systemctl --user restart orbasy-print-driver"
 echo "    journalctl --user -u orbasy-print-driver -n 30"
+echo ""
+echo "  Cadastre a impressora no CUPS pela interface gráfica do seu sistema"
+echo "  (Configurações → Impressoras) ou via CLI (lpadmin) antes de selecioná-la"
+echo "  no Orbasy Notas."

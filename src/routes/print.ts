@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { requireAuth } from "../middleware/auth.js";
 import { loadConfig } from "../services/config-store.js";
-import { PrinterError, sendBytesToPrinter } from "../services/usb.js";
+import { getPrinterBackend, PrinterError } from "../platform/index.js";
 
 const MAX_PAYLOAD_BYTES = 2 * 1024 * 1024;
 
@@ -46,7 +46,8 @@ export function printRoutes(app: FastifyInstance) {
       }
 
       try {
-        await sendBytesToPrinter(config.defaultPrinter, Uint8Array.from(body));
+        const backend = await getPrinterBackend();
+        await backend.sendBytes(config.defaultPrinter, Uint8Array.from(body));
         return reply.send({ success: true, bytes: body.length });
       } catch (error) {
         if (error instanceof PrinterError) {

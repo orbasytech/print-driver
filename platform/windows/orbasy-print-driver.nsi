@@ -1,6 +1,7 @@
 ; NSIS installer script for Orbasy Print Driver (Windows x64)
 ; Build with: makensis orbasy-print-driver.nsi (no arguments needed, assumes
-; orbasy-print-driver.exe, nssm.exe e prebuilds\ sit alongside this script).
+; orbasy-print-driver.exe, orbasy-print-helper.exe e nssm.exe sit alongside
+; this script).
 
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
@@ -14,6 +15,7 @@
 !endif
 !define APP_PUBLISHER   "Orbasy"
 !define APP_EXE         "orbasy-print-driver.exe"
+!define HELPER_EXE      "orbasy-print-helper.exe"
 !define APP_REG_KEY     "Software\Orbasy\PrintDriver"
 !define UNINSTALL_KEY   "Software\Microsoft\Windows\CurrentVersion\Uninstall\OrbasyPrintDriver"
 !define LEGACY_RUN_KEY  "Software\Microsoft\Windows\CurrentVersion\Run"
@@ -65,10 +67,11 @@ Section "Driver (obrigatório)" SEC_MAIN
   ; Também mata qualquer processo solto (instaladores antigos usavam
   ; HKLM\Run direto no exe, que pode ter sido iniciado na sessão atual).
   nsExec::Exec 'taskkill /F /IM ${APP_EXE}'
+  nsExec::Exec 'taskkill /F /IM ${HELPER_EXE}'
 
   File "${APP_EXE}"
+  File "${HELPER_EXE}"
   File "nssm.exe"
-  File /r "prebuilds"
 
   WriteRegStr HKLM "${APP_REG_KEY}" "InstallDir" "$INSTDIR"
   WriteRegStr HKLM "${APP_REG_KEY}" "Version" "${APP_VERSION}"
@@ -100,7 +103,7 @@ Section "Driver (obrigatório)" SEC_MAIN
   nsExec::ExecToLog '"$INSTDIR\nssm.exe" install "${SERVICE_NAME}" "$INSTDIR\${APP_EXE}"'
   nsExec::ExecToLog '"$INSTDIR\nssm.exe" set "${SERVICE_NAME}" AppDirectory "$INSTDIR"'
   nsExec::ExecToLog '"$INSTDIR\nssm.exe" set "${SERVICE_NAME}" DisplayName "${APP_NAME}"'
-  nsExec::ExecToLog '"$INSTDIR\nssm.exe" set "${SERVICE_NAME}" Description "Ponte HTTP local do Orbasy Notas para impressoras ESC/POS via USB. Roda em segundo plano."'
+  nsExec::ExecToLog '"$INSTDIR\nssm.exe" set "${SERVICE_NAME}" Description "Ponte HTTP local do Orbasy Notas para impressoras ESC/POS via Windows Print Spooler. Roda em segundo plano."'
   nsExec::ExecToLog '"$INSTDIR\nssm.exe" set "${SERVICE_NAME}" Start SERVICE_AUTO_START'
   nsExec::ExecToLog '"$INSTDIR\nssm.exe" set "${SERVICE_NAME}" AppStdout "${SHARED_DATA_DIR}\logs\driver.log"'
   nsExec::ExecToLog '"$INSTDIR\nssm.exe" set "${SERVICE_NAME}" AppStderr "${SHARED_DATA_DIR}\logs\driver.log"'
@@ -137,8 +140,10 @@ Section "Uninstall"
   DeleteRegValue HKCU "${LEGACY_RUN_KEY}" "${LEGACY_RUN_VAL}"
   nsExec::Exec 'schtasks /Delete /F /TN "${LEGACY_TASK}"'
   nsExec::Exec 'taskkill /F /IM ${APP_EXE}'
+  nsExec::Exec 'taskkill /F /IM ${HELPER_EXE}'
 
   Delete "$INSTDIR\${APP_EXE}"
+  Delete "$INSTDIR\${HELPER_EXE}"
   Delete "$INSTDIR\nssm.exe"
   RMDir /r "$INSTDIR\prebuilds"
   Delete "$INSTDIR\uninstall.exe"

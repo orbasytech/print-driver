@@ -1,5 +1,5 @@
 [Unit]
-Description=Orbasy Print Driver (ESC/POS USB bridge)
+Description=Orbasy Print Driver (ESC/POS bridge via CUPS)
 # Espera a sessão gráfica do usuário estar pronta — evita disputa com o
 # compositor por eventos USB no login e garante que o navegador aberto
 # automaticamente pelo driver já tenha display disponível.

@@ -1,6 +1,14 @@
 import type { FastifyInstance } from "fastify";
 import { ensurePairingCode, isPaired } from "../services/pairing.js";
-import { loadConfig } from "../services/config-store.js";
+import {
+  loadConfig,
+  type StoredPrinter,
+} from "../services/config-store.js";
+
+function formatPrinterLabel(printer: StoredPrinter): string {
+  const suffix = printer.manufacturer ? ` (${printer.manufacturer})` : "";
+  return `${printer.name}${suffix}`;
+}
 
 const CSS = `
   :root { color-scheme: light dark; }
@@ -164,9 +172,7 @@ export function homeRoutes(app: FastifyInstance) {
     }
     const config = await loadConfig();
     const printer = config.defaultPrinter;
-    const label = printer
-      ? `${printer.product ?? printer.manufacturer ?? "Dispositivo USB"} (VID 0x${printer.vendorId.toString(16).padStart(4, "0").toUpperCase()} · PID 0x${printer.productId.toString(16).padStart(4, "0").toUpperCase()})`
-      : null;
+    const label = printer ? formatPrinterLabel(printer) : null;
     return reply
       .type("text/html; charset=utf-8")
       .header("Cache-Control", "no-store")

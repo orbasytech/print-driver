@@ -20,6 +20,7 @@ import {
   clearPairingState,
   getConfigPath,
   loadConfig,
+  migrateLegacyPrinterConfig,
 } from "./services/config-store.js";
 import { ensureAutostart } from "./services/autostart.js";
 import { openInBrowser } from "./services/open-browser.js";
@@ -218,6 +219,13 @@ async function start(): Promise<void> {
     appInstance = app;
 
     await app.listen({ host: env.HOST, port: env.PORT });
+
+    const printerCleared = await migrateLegacyPrinterConfig();
+    if (printerCleared) {
+      console.log(
+        "ℹ️  Configuração antiga de impressora descartada. Reabra o Orbasy Notas e selecione novamente a impressora.",
+      );
+    }
 
     await loadConfig();
     const paired = await isPaired();

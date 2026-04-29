@@ -4,11 +4,12 @@ set -euo pipefail
 APP_DIR="${HOME}/.local/share/orbasy/print-driver"
 CONFIG_DIR="${XDG_CONFIG_HOME:-${HOME}/.config}/orbasy/print-driver"
 UNIT="${HOME}/.config/systemd/user/orbasy-print-driver.service"
+LEGACY_UDEV="/etc/udev/rules.d/99-orbasy-print-driver.rules"
 
 echo "→ Parando e desabilitando serviço"
 systemctl --user disable --now orbasy-print-driver.service || true
 
-echo "→ Removendo unit, binário e prebuilds"
+echo "→ Removendo unit e binário"
 rm -f "${UNIT}"
 rm -rf "${APP_DIR}"
 
@@ -18,11 +19,13 @@ if [[ "${yn}" == "y" || "${yn}" == "Y" ]]; then
   echo "  ✓ Configuração removida"
 fi
 
-read -r -p "Remover regra udev (/etc/udev/rules.d/99-orbasy-print-driver.rules)? [y/N] " yn
-if [[ "${yn}" == "y" || "${yn}" == "Y" ]]; then
-  sudo rm -f /etc/udev/rules.d/99-orbasy-print-driver.rules
-  sudo udevadm control --reload-rules
-  echo "  ✓ udev rule removida"
+if [ -f "${LEGACY_UDEV}" ]; then
+  read -r -p "Remover regra udev legada (${LEGACY_UDEV})? [y/N] " yn
+  if [[ "${yn}" == "y" || "${yn}" == "Y" ]]; then
+    sudo rm -f "${LEGACY_UDEV}"
+    sudo udevadm control --reload-rules
+    echo "  ✓ udev rule legada removida"
+  fi
 fi
 
 systemctl --user daemon-reload
