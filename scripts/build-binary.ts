@@ -51,7 +51,7 @@ function buildAndCopyHelper(outDir: string): void {
   console.log("Building Go helper (orbasy-print-helper.exe)...");
   const helperOut = join(HELPER_DIR, HELPER_BINARY);
   run(
-    `go build -ldflags="-s -w" -o ${HELPER_BINARY} .`,
+    `go build -buildvcs=false -ldflags="-s -w" -o ${HELPER_BINARY} .`,
     HELPER_DIR,
   );
   if (!existsSync(helperOut)) {
