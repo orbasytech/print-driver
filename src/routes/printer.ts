@@ -1,8 +1,12 @@
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { requireAuth } from "../middleware/auth.js";
-import { loadConfig, updateConfig } from "../services/config-store.js";
+import { getRequestPairing, requireAuth } from "../middleware/auth.js";
+import {
+  clearPrinterForToken,
+  getPrinterForToken,
+  setPrinterForToken,
+} from "../services/config-store.js";
 
 const printerSchema = z.object({
   kind: z.literal("spooler"),
@@ -27,7 +31,7 @@ export function printerRoutes(app: FastifyInstance) {
       preHandler: requireAuth,
       schema: {
         tags: ["Driver"],
-        summary: "Get the currently configured default printer",
+        summary: "Get the default printer of the calling app",
         response: {
           200: z.object({
             success: z.literal(true),
@@ -36,11 +40,12 @@ export function printerRoutes(app: FastifyInstance) {
         },
       },
     },
-    async () => {
-      const config = await loadConfig();
+    async (request) => {
+      const pairing = getRequestPairing(request);
+      const printer = await getPrinterForToken(pairing.token);
       return {
         success: true as const,
-        printer: config.defaultPrinter ?? null,
+        printer: printer ?? null,
       };
     },
   );
@@ -51,7 +56,7 @@ export function printerRoutes(app: FastifyInstance) {
       preHandler: requireAuth,
       schema: {
         tags: ["Driver"],
-        summary: "Set the default printer",
+        summary: "Set the default printer of the calling app",
         body: printerSchema,
         response: {
           200: z.object({
@@ -62,8 +67,9 @@ export function printerRoutes(app: FastifyInstance) {
       },
     },
     async (request) => {
+      const pairing = getRequestPairing(request);
       const printer = request.body;
-      await updateConfig({ defaultPrinter: printer });
+      await setPrinterForToken(pairing.token, printer);
       return { success: true as const, printer };
     },
   );
@@ -74,7 +80,7 @@ export function printerRoutes(app: FastifyInstance) {
       preHandler: requireAuth,
       schema: {
         tags: ["Driver"],
-        summary: "Clear the default printer",
+        summary: "Clear the default printer of the calling app",
         response: {
           200: z.object({
             success: z.literal(true),
@@ -83,9 +89,10 @@ export function printerRoutes(app: FastifyInstance) {
         },
       },
     },
-    async (_request, reply) => {
-      const config = await loadConfig();
-      if (!config.defaultPrinter) {
+    async (request, reply) => {
+      const pairing = getRequestPairing(request);
+      const cleared = await clearPrinterForToken(pairing.token);
+      if (!cleared) {
         return reply.status(404).send({
           success: false as const,
           error: {
@@ -94,9 +101,6 @@ export function printerRoutes(app: FastifyInstance) {
           },
         });
       }
-      const next = { ...config };
-      delete next.defaultPrinter;
-      await updateConfig(next);
       return { success: true as const };
     },
   );

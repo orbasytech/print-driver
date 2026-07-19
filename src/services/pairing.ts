@@ -1,11 +1,18 @@
-import { randomBytes, randomInt } from "node:crypto";
-import { loadConfig, updateConfig } from "./config-store.js";
+import { randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import {
+  addOrReplacePairing,
+  listPairings,
+  noteTokenUsed,
+  type Pairing,
+} from "./config-store.js";
 
 const CODE_TTL_MS = 5 * 60 * 1000;
+const MAX_CODE_ATTEMPTS = 5;
 
 interface PendingCode {
   code: string;
   expiresAt: number;
+  attempts: number;
 }
 
 let pending: PendingCode | null = null;
@@ -19,8 +26,8 @@ function generateToken(): string {
 }
 
 export async function isPaired(): Promise<boolean> {
-  const config = await loadConfig();
-  return Boolean(config.authToken);
+  const pairings = await listPairings();
+  return pairings.length > 0;
 }
 
 export function ensurePairingCode(): string {
@@ -28,9 +35,8 @@ export function ensurePairingCode(): string {
   if (pending && pending.expiresAt > now) {
     return pending.code;
   }
-  const code = generateCode();
-  pending = { code, expiresAt: now + CODE_TTL_MS };
-  return code;
+  pending = { code: generateCode(), expiresAt: now + CODE_TTL_MS, attempts: 0 };
+  return pending.code;
 }
 
 export function rotatePairingCode(): string {
@@ -42,30 +48,52 @@ export function clearPairingCode(): void {
   pending = null;
 }
 
-export interface PairResult {
-  token: string;
+export function hasPendingCode(): boolean {
+  return pending !== null && pending.expiresAt > Date.now();
 }
 
-export async function consumePairingCode(code: string): Promise<PairResult | null> {
+export interface PairResult {
+  token: string;
+  label: string;
+}
+
+export async function consumePairingCode(
+  code: string,
+  label: string,
+): Promise<PairResult | null> {
   if (!pending) return null;
   if (pending.expiresAt < Date.now()) {
     pending = null;
     return null;
   }
-  if (pending.code !== code) return null;
+  if (pending.code !== code) {
+    pending.attempts += 1;
+    if (pending.attempts >= MAX_CODE_ATTEMPTS) {
+      pending = null;
+    }
+    return null;
+  }
   pending = null;
   const token = generateToken();
-  await updateConfig({ authToken: token });
-  return { token };
+  await addOrReplacePairing({ token, label });
+  return { token, label };
 }
 
-export async function validateToken(token: string): Promise<boolean> {
-  const config = await loadConfig();
-  if (!config.authToken) return false;
-  const a = Buffer.from(config.authToken);
-  const b = Buffer.from(token);
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
-  return diff === 0;
+function tokensMatch(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
+export async function validateToken(token: string): Promise<Pairing | null> {
+  const pairings = await listPairings();
+  let matched: Pairing | null = null;
+  for (const pairing of pairings) {
+    if (tokensMatch(pairing.token, token)) {
+      matched = pairing;
+    }
+  }
+  if (matched) noteTokenUsed(matched.token);
+  return matched;
 }

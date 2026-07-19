@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { requireAuth } from "../middleware/auth.js";
-import { loadConfig } from "../services/config-store.js";
+import { getRequestPairing, requireAuth } from "../middleware/auth.js";
+import { getPrinterForToken } from "../services/config-store.js";
 import { getPrinterBackend, PrinterError } from "../platform/index.js";
 
 const MAX_PAYLOAD_BYTES = 2 * 1024 * 1024;
@@ -33,8 +33,9 @@ export function printRoutes(app: FastifyInstance) {
         });
       }
 
-      const config = await loadConfig();
-      if (!config.defaultPrinter) {
+      const pairing = getRequestPairing(request);
+      const printer = await getPrinterForToken(pairing.token);
+      if (!printer) {
         return reply.status(400).send({
           success: false,
           error: {
@@ -47,7 +48,7 @@ export function printRoutes(app: FastifyInstance) {
 
       try {
         const backend = getPrinterBackend();
-        await backend.sendBytes(config.defaultPrinter, Uint8Array.from(body));
+        await backend.sendBytes(printer, Uint8Array.from(body));
         return reply.send({ success: true, bytes: body.length });
       } catch (error) {
         if (error instanceof PrinterError) {

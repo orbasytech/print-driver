@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
+import { env } from "../config/env.js";
 
 export interface StoredPrinter {
   kind: "spooler";
@@ -9,10 +10,23 @@ export interface StoredPrinter {
   manufacturer?: string;
 }
 
-export interface DriverConfig {
-  authToken?: string;
-  defaultPrinter?: StoredPrinter;
+export interface Pairing {
+  token: string;
+  label: string;
+  printer?: StoredPrinter;
+  createdAt: string;
+  lastUsedAt?: string;
 }
+
+export interface DriverConfig {
+  configVersion: number;
+  pairings: Pairing[];
+  allowedOrigins: string[];
+}
+
+export const CONFIG_VERSION = 2;
+
+const LAST_USED_PERSIST_THROTTLE_MS = 60 * 1000;
 
 function resolveConfigDir(): string {
   if (process.platform === "win32") {
@@ -30,82 +44,295 @@ const CONFIG_DIR = resolveConfigDir();
 const CONFIG_FILE = join(CONFIG_DIR, "config.json");
 const TMP_SUFFIX = ".tmp";
 
-interface RawDriverConfig {
-  authToken?: string;
-  defaultPrinter?: Record<string, unknown>;
-}
-
-function normalizePrinter(raw: Record<string, unknown> | undefined): StoredPrinter | undefined {
-  if (!raw) return undefined;
-  if (raw.kind !== "spooler") return undefined;
-  if (typeof raw.name !== "string" || raw.name.length === 0) return undefined;
+function normalizePrinter(raw: unknown): StoredPrinter | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const record: Record<string, unknown> = { ...raw };
+  if (record.kind !== "spooler") return undefined;
+  if (typeof record.name !== "string" || record.name.length === 0) {
+    return undefined;
+  }
   return {
     kind: "spooler",
-    name: raw.name,
-    manufacturer: typeof raw.manufacturer === "string" ? raw.manufacturer : undefined,
+    name: record.name,
+    manufacturer:
+      typeof record.manufacturer === "string" ? record.manufacturer : undefined,
   };
 }
 
-export async function loadConfig(): Promise<DriverConfig> {
-  if (!existsSync(CONFIG_FILE)) return {};
-  try {
-    const raw = await readFile(CONFIG_FILE, "utf-8");
-    const parsed = JSON.parse(raw) as RawDriverConfig;
-    const config: DriverConfig = {};
-    if (typeof parsed.authToken === "string") {
-      config.authToken = parsed.authToken;
-    }
-    const printer = normalizePrinter(parsed.defaultPrinter);
-    if (printer) {
-      config.defaultPrinter = printer;
-    }
-    return config;
-  } catch {
-    return {};
+function normalizePairing(raw: unknown): Pairing | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const record: Record<string, unknown> = { ...raw };
+  if (typeof record.token !== "string" || record.token.length === 0) {
+    return undefined;
   }
+  const label =
+    typeof record.label === "string" && record.label.length > 0
+      ? record.label
+      : "legacy";
+  const createdAt =
+    typeof record.createdAt === "string"
+      ? record.createdAt
+      : new Date().toISOString();
+  const pairing: Pairing = {
+    token: record.token,
+    label,
+    createdAt,
+  };
+  const printer = normalizePrinter(record.defaultPrinter ?? record.printer);
+  if (printer) pairing.printer = printer;
+  if (typeof record.lastUsedAt === "string") {
+    pairing.lastUsedAt = record.lastUsedAt;
+  }
+  return pairing;
 }
 
-export async function saveConfig(next: DriverConfig): Promise<void> {
+function normalizeOrigins(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const origins = raw
+    .filter((o): o is string => typeof o === "string")
+    .map((o) => o.trim())
+    .filter(Boolean);
+  return origins.length > 0 ? origins : undefined;
+}
+
+// Migra o formato legado (single-token: authToken + defaultPrinter no topo) para
+// o modelo v2 (pairings[]). Idempotente: um config v2 já normalizado passa reto.
+function migrate(raw: Record<string, unknown>): DriverConfig {
+  const pairings: Pairing[] = [];
+  const seenTokens = new Set<string>();
+
+  if (Array.isArray(raw.pairings)) {
+    for (const entry of raw.pairings) {
+      const pairing = normalizePairing(entry);
+      if (pairing && !seenTokens.has(pairing.token)) {
+        seenTokens.add(pairing.token);
+        pairings.push(pairing);
+      }
+    }
+  }
+
+  if (typeof raw.authToken === "string" && !seenTokens.has(raw.authToken)) {
+    const legacy: Pairing = {
+      token: raw.authToken,
+      label: "legacy",
+      createdAt: new Date().toISOString(),
+    };
+    const printer = normalizePrinter(raw.defaultPrinter);
+    if (printer) legacy.printer = printer;
+    seenTokens.add(raw.authToken);
+    pairings.push(legacy);
+  }
+
+  const allowedOrigins =
+    normalizeOrigins(raw.allowedOrigins) ?? [...env.allowedOrigins];
+
+  return { configVersion: CONFIG_VERSION, pairings, allowedOrigins };
+}
+
+let cache: DriverConfig | null = null;
+let loadPromise: Promise<DriverConfig> | null = null;
+let writeTail: Promise<void> = Promise.resolve();
+const lastPersistedAt = new Map<string, number>();
+
+function withWriteLock<T>(fn: () => Promise<T>): Promise<T> {
+  const result = writeTail.then(() => fn());
+  writeTail = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
+
+async function writeToDisk(config: DriverConfig): Promise<void> {
   await mkdir(CONFIG_DIR, { recursive: true });
   const tmpFile = CONFIG_FILE + TMP_SUFFIX;
-  await writeFile(tmpFile, JSON.stringify(next, null, 2), "utf-8");
+  await writeFile(tmpFile, JSON.stringify(config, null, 2), "utf-8");
   if (process.platform !== "win32") {
     await chmod(tmpFile, 0o600);
   }
   await rename(tmpFile, CONFIG_FILE);
 }
 
-export async function updateConfig(
-  patch: Partial<DriverConfig>,
-): Promise<DriverConfig> {
-  const current = await loadConfig();
-  const next: DriverConfig = { ...current, ...patch };
-  await saveConfig(next);
-  return next;
+async function initConfig(): Promise<DriverConfig> {
+  let raw: Record<string, unknown> = {};
+  if (existsSync(CONFIG_FILE)) {
+    try {
+      const parsed: unknown = JSON.parse(await readFile(CONFIG_FILE, "utf-8"));
+      if (typeof parsed === "object" && parsed !== null) {
+        raw = { ...parsed };
+      }
+    } catch {
+      raw = {};
+    }
+  }
+
+  const migrated = migrate(raw);
+  const needsRewrite =
+    raw.configVersion !== CONFIG_VERSION ||
+    "authToken" in raw ||
+    "defaultPrinter" in raw ||
+    !Array.isArray(raw.allowedOrigins);
+
+  cache = migrated;
+  if (needsRewrite) {
+    await writeToDisk(migrated);
+  }
+  return migrated;
 }
 
-export async function clearPairingState(): Promise<void> {
-  await saveConfig({});
+export async function loadConfig(): Promise<DriverConfig> {
+  if (cache) return cache;
+  loadPromise ??= initConfig();
+  cache = await loadPromise;
+  return cache;
 }
 
 export function getConfigPath(): string {
   return CONFIG_FILE;
 }
 
-export async function migrateLegacyPrinterConfig(): Promise<boolean> {
-  if (!existsSync(CONFIG_FILE)) return false;
-  try {
-    const raw = await readFile(CONFIG_FILE, "utf-8");
-    const parsed = JSON.parse(raw) as RawDriverConfig;
-    if (!parsed.defaultPrinter) return false;
-    const normalized = normalizePrinter(parsed.defaultPrinter);
-    if (normalized) return false;
+function clonePairing(pairing: Pairing): Pairing {
+  const copy: Pairing = {
+    token: pairing.token,
+    label: pairing.label,
+    createdAt: pairing.createdAt,
+  };
+  if (pairing.printer) copy.printer = { ...pairing.printer };
+  if (pairing.lastUsedAt) copy.lastUsedAt = pairing.lastUsedAt;
+  return copy;
+}
 
-    const next: DriverConfig = {};
-    if (typeof parsed.authToken === "string") next.authToken = parsed.authToken;
-    await saveConfig(next);
+export async function listPairings(): Promise<Pairing[]> {
+  const config = await loadConfig();
+  return config.pairings.map(clonePairing);
+}
+
+export async function findPairingByToken(
+  token: string,
+): Promise<Pairing | undefined> {
+  const config = await loadConfig();
+  const found = config.pairings.find((p) => p.token === token);
+  return found ? clonePairing(found) : undefined;
+}
+
+export async function getAllowedOrigins(): Promise<string[]> {
+  const config = await loadConfig();
+  return config.allowedOrigins.length > 0
+    ? [...config.allowedOrigins]
+    : [...env.allowedOrigins];
+}
+
+export interface NewPairing {
+  token: string;
+  label: string;
+  printer?: StoredPrinter;
+}
+
+// Substitui o pairing de mesmo label (preservando a impressora já escolhida),
+// senão adiciona. Evita tokens órfãos ao re-parear o mesmo app.
+export async function addOrReplacePairing(input: NewPairing): Promise<void> {
+  await withWriteLock(async () => {
+    const config = await loadConfig();
+    const existing = config.pairings.find((p) => p.label === input.label);
+    if (existing) lastPersistedAt.delete(existing.token);
+    const printer = input.printer ?? existing?.printer;
+    const next: Pairing = {
+      token: input.token,
+      label: input.label,
+      createdAt: new Date().toISOString(),
+    };
+    if (printer) next.printer = printer;
+    config.pairings = config.pairings.filter((p) => p.label !== input.label);
+    config.pairings.push(next);
+    await writeToDisk(config);
+  });
+}
+
+export async function revokePairingByToken(token: string): Promise<boolean> {
+  return withWriteLock(async () => {
+    const config = await loadConfig();
+    const before = config.pairings.length;
+    config.pairings = config.pairings.filter((p) => p.token !== token);
+    const changed = config.pairings.length !== before;
+    if (changed) {
+      lastPersistedAt.delete(token);
+      await writeToDisk(config);
+    }
+    return changed;
+  });
+}
+
+export async function revokePairingByLabel(label: string): Promise<boolean> {
+  return withWriteLock(async () => {
+    const config = await loadConfig();
+    const target = config.pairings.find((p) => p.label === label);
+    if (!target) return false;
+    lastPersistedAt.delete(target.token);
+    config.pairings = config.pairings.filter((p) => p.label !== label);
+    await writeToDisk(config);
     return true;
-  } catch {
-    return false;
+  });
+}
+
+export async function clearAllPairings(): Promise<void> {
+  await withWriteLock(async () => {
+    const config = await loadConfig();
+    config.pairings = [];
+    lastPersistedAt.clear();
+    await writeToDisk(config);
+  });
+}
+
+export async function setPrinterForToken(
+  token: string,
+  printer: StoredPrinter,
+): Promise<boolean> {
+  return withWriteLock(async () => {
+    const config = await loadConfig();
+    const pairing = config.pairings.find((p) => p.token === token);
+    if (!pairing) return false;
+    pairing.printer = printer;
+    await writeToDisk(config);
+    return true;
+  });
+}
+
+export async function clearPrinterForToken(token: string): Promise<boolean> {
+  return withWriteLock(async () => {
+    const config = await loadConfig();
+    const pairing = config.pairings.find((p) => p.token === token);
+    if (!pairing?.printer) return false;
+    delete pairing.printer;
+    await writeToDisk(config);
+    return true;
+  });
+}
+
+export async function getPrinterForToken(
+  token: string,
+): Promise<StoredPrinter | undefined> {
+  const config = await loadConfig();
+  const pairing = config.pairings.find((p) => p.token === token);
+  return pairing?.printer ? { ...pairing.printer } : undefined;
+}
+
+// Atualiza lastUsedAt em memória sempre; persiste no disco no máximo 1x/janela
+// por token, evitando uma escrita de config a cada requisição autenticada.
+export function noteTokenUsed(token: string): void {
+  if (!cache) return;
+  const pairing = cache.pairings.find((p) => p.token === token);
+  if (!pairing) return;
+  const now = Date.now();
+  pairing.lastUsedAt = new Date(now).toISOString();
+  const last = lastPersistedAt.get(token) ?? 0;
+  if (now - last >= LAST_USED_PERSIST_THROTTLE_MS) {
+    lastPersistedAt.set(token, now);
+    void withWriteLock(async () => {
+      if (cache) await writeToDisk(cache);
+    }).catch(() => undefined);
   }
+}
+
+export async function flushConfig(): Promise<void> {
+  await writeTail;
 }

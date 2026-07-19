@@ -1,5 +1,12 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { validateToken } from "../services/pairing.js";
+import type { Pairing } from "../services/config-store.js";
+
+declare module "fastify" {
+  interface FastifyRequest {
+    pairing?: Pairing;
+  }
+}
 
 export async function requireAuth(
   request: FastifyRequest,
@@ -25,8 +32,8 @@ export async function requireAuth(
       },
     });
   }
-  const valid = await validateToken(token);
-  if (!valid) {
+  const pairing = await validateToken(token);
+  if (!pairing) {
     return reply.status(401).send({
       success: false,
       error: {
@@ -35,4 +42,14 @@ export async function requireAuth(
       },
     });
   }
+  request.pairing = pairing;
+}
+
+export function getRequestPairing(request: FastifyRequest): Pairing {
+  if (!request.pairing) {
+    throw new Error(
+      "requireAuth precisa rodar antes de acessar request.pairing",
+    );
+  }
+  return request.pairing;
 }

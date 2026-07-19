@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { isPaired } from "../services/pairing.js";
-import { DRIVER_VERSION } from "../version.js";
+import { CONTRACT_VERSION, DRIVER_VERSION } from "../version.js";
 
 export function healthRoutes(app: FastifyInstance) {
   const server = app.withTypeProvider<ZodTypeProvider>();
@@ -18,6 +18,7 @@ export function healthRoutes(app: FastifyInstance) {
             status: z.literal("ok"),
             name: z.literal("orbasy-print-driver"),
             version: z.string(),
+            contractVersion: z.number(),
             paired: z.boolean(),
           }),
         },
@@ -27,6 +28,7 @@ export function healthRoutes(app: FastifyInstance) {
       status: "ok" as const,
       name: "orbasy-print-driver" as const,
       version: DRIVER_VERSION,
+      contractVersion: CONTRACT_VERSION,
       paired: await isPaired(),
     }),
   );

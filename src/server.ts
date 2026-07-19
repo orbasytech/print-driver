@@ -13,18 +13,21 @@ import { ZodError } from "zod";
 import { healthRoutes } from "./routes/health.js";
 import { homeRoutes } from "./routes/home.js";
 import { pairRoutes } from "./routes/pair.js";
+import { pairingsRoutes } from "./routes/pairings.js";
 import { deviceRoutes } from "./routes/devices.js";
 import { printerRoutes } from "./routes/printer.js";
 import { printRoutes } from "./routes/print.js";
 import {
-  clearPairingState,
+  clearAllPairings,
+  flushConfig,
+  getAllowedOrigins,
   getConfigPath,
   loadConfig,
-  migrateLegacyPrinterConfig,
 } from "./services/config-store.js";
 import { ensureAutostart } from "./services/autostart.js";
 import { openInBrowser } from "./services/open-browser.js";
 import { ensurePairingCode, isPaired } from "./services/pairing.js";
+import { isAllowedHost } from "./middleware/host-guard.js";
 import { DRIVER_VERSION } from "./version.js";
 
 export async function buildApp(): Promise<FastifyInstance> {
@@ -47,6 +50,18 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
+
+  app.addHook("onRequest", async (request, reply) => {
+    if (!isAllowedHost(request.headers.host, env.PORT)) {
+      return reply.status(403).send({
+        success: false,
+        error: {
+          code: "FORBIDDEN",
+          message: "Host não permitido.",
+        },
+      });
+    }
+  });
 
   app.setErrorHandler((err, request, reply) => {
     if (isResponseSerializationError(err)) {
@@ -119,8 +134,9 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(cors, {
     origin: (origin, cb) => {
       if (!origin) return cb(null, true);
-      if (env.allowedOrigins.includes(origin)) return cb(null, true);
-      return cb(new Error("Origin not allowed"), false);
+      getAllowedOrigins()
+        .then((origins) => cb(null, origins.includes(origin)))
+        .catch(() => cb(null, false));
     },
     credentials: false,
     methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
@@ -130,6 +146,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   homeRoutes(app);
   healthRoutes(app);
   pairRoutes(app);
+  pairingsRoutes(app);
   deviceRoutes(app);
   printerRoutes(app);
   printRoutes(app);
@@ -174,9 +191,9 @@ function printBanner(code: string | null): void {
 async function handleCliFlags(): Promise<boolean> {
   const args = process.argv.slice(2);
   if (args.includes("--reset-pairing")) {
-    await clearPairingState();
+    await clearAllPairings();
     console.log(
-      "Pareamento apagado (token e impressora padrão). Reinicie o driver para gerar um novo código.",
+      "Pareamento apagado (todos os tokens e impressoras). Reinicie o driver para gerar um novo código.",
     );
     return true;
   }
@@ -220,13 +237,6 @@ async function start(): Promise<void> {
 
     await app.listen({ host: env.HOST, port: env.PORT });
 
-    const printerCleared = await migrateLegacyPrinterConfig();
-    if (printerCleared) {
-      console.log(
-        "ℹ️  Configuração antiga de impressora descartada. Reabra o Orbasy Notas e selecione novamente a impressora.",
-      );
-    }
-
     await loadConfig();
     const paired = await isPaired();
     const code = paired ? null : ensurePairingCode();
@@ -248,6 +258,7 @@ signals.forEach((signal) => {
     const run = async () => {
       console.log(`\n${signal} recebido. Encerrando...`);
       if (appInstance) await appInstance.close();
+      await flushConfig();
       process.exit(0);
     };
     run().catch((err) => {

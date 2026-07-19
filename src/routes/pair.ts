@@ -1,9 +1,18 @@
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { requireAuth } from "../middleware/auth.js";
-import { clearPairingState } from "../services/config-store.js";
-import { consumePairingCode, rotatePairingCode } from "../services/pairing.js";
+import { getRequestPairing, requireAuth } from "../middleware/auth.js";
+import { revokePairingByToken } from "../services/config-store.js";
+import { consumePairingCode } from "../services/pairing.js";
+
+const labelSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(
+    /^[\w .-]+$/u,
+    "O label pode conter letras, números, espaço, ponto, hífen e underscore.",
+  );
 
 export function pairRoutes(app: FastifyInstance) {
   const server = app.withTypeProvider<ZodTypeProvider>();
@@ -18,11 +27,13 @@ export function pairRoutes(app: FastifyInstance) {
           code: z
             .string()
             .regex(/^\d{6}$/u, "O código deve ter 6 dígitos numéricos."),
+          label: labelSchema,
         }),
         response: {
           200: z.object({
             success: z.literal(true),
             token: z.string(),
+            label: z.string(),
           }),
           401: z.object({
             success: z.literal(false),
@@ -35,8 +46,8 @@ export function pairRoutes(app: FastifyInstance) {
       },
     },
     async (request, reply) => {
-      const { code } = request.body;
-      const result = await consumePairingCode(code);
+      const { code, label } = request.body;
+      const result = await consumePairingCode(code, label);
       if (!result) {
         return reply.status(401).send({
           success: false as const,
@@ -50,6 +61,7 @@ export function pairRoutes(app: FastifyInstance) {
       return reply.send({
         success: true as const,
         token: result.token,
+        label: result.label,
       });
     },
   );
@@ -60,7 +72,7 @@ export function pairRoutes(app: FastifyInstance) {
       preHandler: requireAuth,
       schema: {
         tags: ["Driver"],
-        summary: "Revoke the current auth token and rotate the pairing code",
+        summary: "Revoke the caller's own pairing token",
         response: {
           200: z.object({
             success: z.literal(true),
@@ -68,9 +80,9 @@ export function pairRoutes(app: FastifyInstance) {
         },
       },
     },
-    async (_request, reply) => {
-      await clearPairingState();
-      rotatePairingCode();
+    async (request, reply) => {
+      const pairing = getRequestPairing(request);
+      await revokePairingByToken(pairing.token);
       return reply.send({ success: true as const });
     },
   );
