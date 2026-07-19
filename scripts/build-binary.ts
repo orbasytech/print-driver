@@ -20,14 +20,14 @@ interface Target {
 const TARGETS: Record<"linux" | "windows", Target> = {
   linux: {
     platform: "linux",
-    pkgTarget: "node20-linux-x64",
+    pkgTarget: "node22-linux-x64",
     binaryName: "orbasy-print-driver",
     outDir: "linux-x64",
     needsGoHelper: false,
   },
   windows: {
     platform: "windows",
-    pkgTarget: "node20-win-x64",
+    pkgTarget: "node22-win-x64",
     binaryName: "orbasy-print-driver.exe",
     outDir: "win-x64",
     needsGoHelper: true,
