@@ -1,0 +1,86 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+
+      - name: Install NSIS (makensis)
+        run: sudo apt-get update && sudo apt-get install -y nsis
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Package binaries (linux + windows)
+        run: npm run package
+
+      - name: Fetch nssm.exe (bundled into the Windows installer)
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          # Mesmo mirror usado pelo scripts/deploy.sh do monorepo.
+          curl -fsSL https://vymzqwrpsbtvhzktedsk.supabase.co/storage/v1/object/public/assets/nssm-2.24.zip -o "$tmp/nssm.zip"
+          unzip -q "$tmp/nssm.zip" -d "$tmp"
+          cp "$tmp/nssm-2.24/win64/nssm.exe" bin/win-x64/nssm.exe
+
+      - name: Build Windows installer (NSIS)
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          (cd bin/win-x64 && makensis -V2 "-DAPP_VERSION=${version}" orbasy-print-driver.nsi)
+
+      # TODO(signing): assinar o setup e o .exe portátil com Authenticode antes do
+      # upload. Requer secrets do certificado (ex.: WINDOWS_CERT_PFX_BASE64 +
+      # WINDOWS_CERT_PASSWORD) e osslsigncode. Sem isso o SmartScreen alerta.
+
+      - name: Assemble release assets
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          chmod +x bin/linux-x64/orbasy-print-driver bin/linux-x64/install.sh bin/linux-x64/uninstall.sh
+          tar -C bin/linux-x64 -czf release/orbasy-print-driver-linux-x64.tar.gz .
+          setup="$(find bin/win-x64 -maxdepth 1 -name 'OrbasyPrintDriverSetup-*.exe' -print -quit)"
+          cp "$setup" release/orbasy-print-driver-setup-windows-x64.exe
+          cp bin/win-x64/orbasy-print-driver.exe release/orbasy-print-driver-windows-x64.exe
+          (cd release && sha256sum \
+            orbasy-print-driver-linux-x64.tar.gz \
+            orbasy-print-driver-setup-windows-x64.exe \
+            orbasy-print-driver-windows-x64.exe > SHA256SUMS)
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: print-driver-${{ github.sha }}
+          path: release/*
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            release/orbasy-print-driver-linux-x64.tar.gz \
+            release/orbasy-print-driver-setup-windows-x64.exe \
+            release/orbasy-print-driver-windows-x64.exe \
+            release/SHA256SUMS \
+            --title "${GITHUB_REF_NAME}" \
+            --generate-notes
