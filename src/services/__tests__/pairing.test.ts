@@ -30,6 +30,7 @@ async function freshPairing() {
 beforeEach(() => {
   tmpDir = mkdtempSync(join(tmpdir(), "orbasy-driver-test-"));
   process.env.XDG_CONFIG_HOME = tmpDir;
+  delete process.env.ALLOWED_ORIGINS;
   vi.resetModules();
 });
 
@@ -55,7 +56,7 @@ describe("migração legado → pairings v2", () => {
     const store = await freshStore();
     const config = await store.loadConfig();
 
-    expect(config.configVersion).toBe(2);
+    expect(config.configVersion).toBe(3);
     expect(config.pairings).toHaveLength(1);
     expect(config.pairings[0]).toMatchObject({
       token: "legacytoken",
@@ -64,7 +65,7 @@ describe("migração legado → pairings v2", () => {
     });
 
     const onDisk: unknown = JSON.parse(readFileSync(configFile(), "utf-8"));
-    expect(onDisk).toMatchObject({ configVersion: 2 });
+    expect(onDisk).toMatchObject({ configVersion: 3 });
     if (typeof onDisk === "object" && onDisk !== null) {
       expect("authToken" in onDisk).toBe(false);
       expect("defaultPrinter" in onDisk).toBe(false);
@@ -85,6 +86,71 @@ describe("migração legado → pairings v2", () => {
     const second = readFileSync(configFile(), "utf-8");
 
     expect(second).toBe(first);
+  });
+});
+
+describe("migração v2 → v3 (allowedOrigins)", () => {
+  it("mescla os novos defaults do env nas origins persistidas, sem duplicar e sem perder extras", async () => {
+    mkdirSync(configDir(), { recursive: true });
+    writeFileSync(
+      configFile(),
+      JSON.stringify({
+        configVersion: 2,
+        pairings: [
+          {
+            token: "t1",
+            label: "orbasy",
+            createdAt: "2026-01-01T00:00:00.000Z",
+          },
+        ],
+        allowedOrigins: [
+          "https://orbasy.com.br",
+          "http://localhost:5173",
+          "https://custom.example.com",
+        ],
+      }),
+    );
+
+    const store = await freshStore();
+    const config = await store.loadConfig();
+
+    expect(config.configVersion).toBe(3);
+    expect(config.allowedOrigins).toContain("https://app.fiscal.orbasy.com.br");
+    expect(config.allowedOrigins).toContain("https://custom.example.com");
+    expect(new Set(config.allowedOrigins).size).toBe(
+      config.allowedOrigins.length,
+    );
+    expect(config.pairings.map((p) => p.token)).toEqual(["t1"]);
+
+    const onDisk: unknown = JSON.parse(readFileSync(configFile(), "utf-8"));
+    expect(onDisk).toMatchObject({ configVersion: 3 });
+  });
+
+  it("config já v3 é respeitado como está: remoção deliberada de um default não volta", async () => {
+    mkdirSync(configDir(), { recursive: true });
+    writeFileSync(
+      configFile(),
+      JSON.stringify({
+        configVersion: 3,
+        pairings: [],
+        allowedOrigins: ["https://custom.example.com"],
+      }),
+    );
+
+    const store = await freshStore();
+    const config = await store.loadConfig();
+
+    expect(config.configVersion).toBe(3);
+    expect(config.allowedOrigins).toEqual(["https://custom.example.com"]);
+  });
+
+  it("instalação nova inclui o app fiscal nos defaults", async () => {
+    const store = await freshStore();
+    await store.loadConfig();
+
+    const origins = await store.getAllowedOrigins();
+    expect(origins).toContain("https://app.fiscal.orbasy.com.br");
+    expect(origins).toContain("https://orbasy.com.br");
   });
 });
 

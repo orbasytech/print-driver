@@ -24,7 +24,7 @@ export interface DriverConfig {
   allowedOrigins: string[];
 }
 
-export const CONFIG_VERSION = 2;
+export const CONFIG_VERSION = 3;
 
 const LAST_USED_PERSIST_THROTTLE_MS = 60 * 1000;
 
@@ -96,7 +96,9 @@ function normalizeOrigins(raw: unknown): string[] | undefined {
 }
 
 // Migra o formato legado (single-token: authToken + defaultPrinter no topo) para
-// o modelo v2 (pairings[]). Idempotente: um config v2 já normalizado passa reto.
+// pairings[] (v2) e mescla novos defaults de origin do env em configs pré-v3.
+// Idempotente: um config já na versão atual passa reto — inclusive remoções
+// deliberadas de origins default feitas pelo usuário.
 function migrate(raw: Record<string, unknown>): DriverConfig {
   const pairings: Pairing[] = [];
   const seenTokens = new Set<string>();
@@ -123,8 +125,17 @@ function migrate(raw: Record<string, unknown>): DriverConfig {
     pairings.push(legacy);
   }
 
-  const allowedOrigins =
-    normalizeOrigins(raw.allowedOrigins) ?? [...env.allowedOrigins];
+  const storedVersion =
+    typeof raw.configVersion === "number" ? raw.configVersion : 0;
+  const storedOrigins = normalizeOrigins(raw.allowedOrigins);
+  let allowedOrigins: string[];
+  if (!storedOrigins) {
+    allowedOrigins = [...env.allowedOrigins];
+  } else if (storedVersion < CONFIG_VERSION) {
+    allowedOrigins = [...new Set([...storedOrigins, ...env.allowedOrigins])];
+  } else {
+    allowedOrigins = storedOrigins;
+  }
 
   return { configVersion: CONFIG_VERSION, pairings, allowedOrigins };
 }
