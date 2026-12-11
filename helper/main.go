@@ -182,8 +182,19 @@ func utf16PtrToString(ptr *uint16) string {
 	return windows.UTF16PtrToString(ptr)
 }
 
-func runList() {
+func runList(delegate bool) {
 	entries, err := listPrinters()
+	if delegate {
+		userEntries, userErr := listAsSessionUser()
+		switch {
+		case userErr != nil:
+			fmt.Fprintf(os.Stderr, "aviso: lista da sessão do usuário indisponível: %v\n", userErr)
+		case err != nil:
+			entries, err = userEntries, nil
+		default:
+			entries = mergeEntries(userEntries, entries)
+		}
+	}
 	if err != nil {
 		fail(mapErrorCode(err), "EnumPrintersW: %v", err)
 	}
@@ -195,9 +206,36 @@ func runList() {
 	os.Stdout.Write([]byte{'\n'})
 }
 
-func runPrint(name string) {
+func runPrint(name string, delegate, checkHost bool) {
 	if name == "" {
 		fail(exitUsage, "--name é obrigatório")
+	}
+
+	// Máquina que compartilha a impressora desligada: falha rápido, antes de
+	// criar qualquer trabalho no Windows. Ver reachability.go. O processo
+	// filho (--no-delegate) pula a checagem: o pai já fez.
+	if checkHost && isNetworkConnection(name) {
+		host := connectionHost(name)
+		if err := checkShareHost(host, reachabilityTimeout); err != nil {
+			fail(exitTransferFailed, "%s", unreachableMessage(host, reachabilityTimeout, err))
+		}
+	}
+
+	// Conexões de rede (`\\MAQUINA\Impressora`) são do perfil do usuário e
+	// usam as credenciais dele: imprime na sessão dele. Impressoras locais
+	// continuam saindo pelo próprio serviço.
+	if delegate && isNetworkConnection(name) {
+		code, started, err := printAsSessionUser(name)
+		if started {
+			if err != nil {
+				fail(exitTransferFailed, "helper na sessão do usuário: %v", err)
+			}
+			if code > exitUsage {
+				fail(exitTransferFailed, "helper na sessão do usuário terminou com código 0x%X", code)
+			}
+			os.Exit(int(code))
+		}
+		fmt.Fprintf(os.Stderr, "aviso: impressão na sessão do usuário indisponível (%v); tentando como serviço\n", err)
 	}
 
 	bytes, err := io.ReadAll(os.Stdin)
@@ -271,13 +309,18 @@ func main() {
 	listMode := flag.Bool("list", false, "Lista as impressoras instaladas (JSON em stdout)")
 	printMode := flag.Bool("print", false, "Imprime bytes recebidos via stdin para a impressora --name")
 	name := flag.String("name", "", "Nome da impressora (modo --print)")
+	noDelegate := flag.Bool(noDelegateFlag, false, "Não relança na sessão do usuário logado (uso interno)")
 	flag.Parse()
+
+	// Rodando como serviço (LocalSystem), parte do trabalho vai para a sessão
+	// do usuário logado. Ver session.go.
+	delegate := !*noDelegate && runningAsLocalSystem()
 
 	switch {
 	case *listMode && !*printMode:
-		runList()
+		runList(delegate)
 	case *printMode && !*listMode:
-		runPrint(*name)
+		runPrint(*name, delegate, !*noDelegate)
 	default:
 		fail(exitUsage, "uso: orbasy-print-helper --list | --print --name <nome>")
 	}

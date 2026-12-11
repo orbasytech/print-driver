@@ -1,6 +1,6 @@
 {
   "name": "print-driver",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Orbasy Notas local companion driver for thermal printers (ESC/POS over USB)",
   "type": "module",
   "main": "dist/server.js",

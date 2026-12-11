@@ -12,7 +12,10 @@ limitado em Firefox/Safari/Linux).
   diretamente. Backend escolhido em runtime por `process.platform`:
   - **Windows** → Windows Print Spooler (datatype `RAW`) via helper externo
     `orbasy-print-helper.exe` (Go) que chama `OpenPrinterW` /
-    `StartDocPrinterW` / `WritePrinter`.
+    `StartDocPrinterW` / `WritePrinter`. Como o serviço roda como
+    LocalSystem, o helper lista e imprime impressoras compartilhadas
+    (`\\MAQUINA\Impressora`) na sessão do usuário logado — ver
+    `helper/README.md`.
   - **Linux** → CUPS via CLIs do próprio CUPS (`lpstat -e`, `lpoptions -p`,
     `lp -d <nome> -o raw`). Requer o pacote `cups` instalado no sistema.
 - A impressora continua instalada normalmente no SO, com o driver do fabricante
